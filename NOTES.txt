@@ -1,0 +1,40 @@
+LITTLE ERESE SYSTEM V3 - CURRENT BUILD NOTES
+============================================
+
+BUILD / RUN
+1. Extract the ZIP to a NEW folder.
+2. Open LittleEreseSystemV3.sln / LittleEreseSystemV3.slnx in Visual Studio.
+3. Choose Build > Clean Solution, then Build > Rebuild Solution.
+4. Run from Visual Studio.
+
+DATABASE MODE - ORIGINAL DATABASE RESTORED
+------------------------------------------
+This build connects to the original LocalDB database name:
+    LittleEresesDB
+
+It is intended to reuse the existing LittleEresesDB already stored on the same Windows/LocalDB computer.
+The application does NOT run the historical reset/clean migrations that deleted clients, appointments,
+billing, payments, commissions, promotions, staff activity, or other operational records.
+
+The following additive/current feature migrations remain enabled so an older LittleEresesDB can be
+upgraded without intentionally clearing its business data:
+- Promotion/service mapping
+- Capstone 2 workflow/refinement columns
+- Shared account/technician flags
+- Final room mapping
+- Client archive support
+- Payment balance type support
+- Configurable multi-session scheduling
+- Per Session / Whole Package pricing
+- Whole-package commission correction
+- No Show workflow
+- Service-level No Show / forfeited amount support
+
+Demo/sample business-data seeding remains disabled. Existing records in LittleEresesDB are preserved.
+
+IMPORTANT
+---------
+The ZIP contains the application source code and SQL schema/migration scripts; it does not contain the
+actual LocalDB data file (.mdf) or a database backup (.bak) from your computer. If LittleEresesDB still
+exists in your LocalDB instance, this build will use it. If that database was deleted, restore your old
+.bak backup through File Maintenance / SQL Server to recover those exact records.

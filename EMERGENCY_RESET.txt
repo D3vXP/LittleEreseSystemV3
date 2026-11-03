@@ -1,0 +1,30 @@
+LITTLE ERESE SYSTEM - EMERGENCY ADMINISTRATOR RESET (for the developer / IT person)
+=================================================================================
+
+WHEN TO USE IT
+Only when BOTH are true:
+  1. The Administrator forgot the password, and
+  2. the Administrator recovery key is lost (so "Forgot password?" on the login screen cannot be used).
+
+If the recovery key still exists, use "Forgot password?" on the login screen instead.
+
+HOW TO RUN IT
+On the spa computer, with the Windows account that can open (localdb)\MSSQLLocalDB:
+  Option A - Command Prompt:
+      cd <folder that contains LittleEreseSystemV3.exe>
+      LittleEreseSystemV3.exe --reset-admin
+  Option B - Visual Studio:
+      Project > LittleEreseSystemV3 Properties > Debug > Command line arguments: --reset-admin
+      Press F5. REMOVE the argument afterwards so the program opens normally.
+
+WHAT IT DOES
+  - Asks you to type RESET and a new Administrator password (8+ characters, a letter and a number).
+  - Sets the new password on the one active Administrator account.
+  - Creates a NEW recovery key (shown once - give it to the owner to keep safely).
+  - Writes an "Emergency Reset" line in the Activity Log with the Windows user name that ran it.
+  - Does NOT touch clients, appointments, billing, commissions or the Staff login.
+
+IMPORTANT
+  - Anyone who can run programs on the spa computer under a Windows account that can open the
+    LocalDB database could run this. Keep this file away from the staff, and check the Activity Log
+    (Action = "Emergency Reset") if you suspect it was used.

@@ -1,0 +1,25 @@
+Little Erese - Client-Selected Session / Payment Workflow
+=========================================================
+
+1. Services are one-session catalog items.
+   - Price = price of one visit.
+   - Service Maintenance no longer configures a fixed package/session count or interval.
+
+2. New Appointment chooses the session count per selected service.
+   - Sessions = 1 by default.
+   - Sessions > 1 creates weekly follow-up appointments at the same time.
+   - Future sessions re-check client, technician, nurse, room, and daily capacity conflicts.
+
+3. Multi-session payment schedule.
+   - Session 1 / booking: 50% of the complete selected plan.
+   - Sessions 2..N: the remaining 50% divided equally.
+   - Examples: 2 = 50/50; 3 = 50/25/25; 4 = 50/16.67/16.67/16.66 (rounding is absorbed by the last installment).
+   - Advance payments apply to the current installment first, then automatically reduce the next session balances.
+
+4. Billing staff accountability.
+   - Initial payment and later billing payments have Payment Received / Processed By.
+   - Billing summary shows Appointment Created By and Last Payment Received By.
+   - Payment History shows Received By for each transaction.
+
+5. Database migration.
+   - Migration_20_ClientSelectedWeeklySessions.sql adds plan price snapshots and normalizes all services to one-session catalog configuration.
