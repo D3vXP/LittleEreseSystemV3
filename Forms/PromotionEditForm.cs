@@ -32,6 +32,16 @@ namespace LittleEreseSystemV3.Forms
         private bool _loading;      // true while the form fills its own controls
         private bool _loadingGrid;  // true while the pick grid is being (re)bound
 
+        // Discount percentage (default) or fixed promo price. They replace the old type combo.
+        private RadioButton _rdoPercent;
+        private RadioButton _rdoFixed;
+
+        // The owner's allowed discount range (%) per number of selected services, index 1 to 3.
+        private int[] _minPercent;
+        private int[] _maxPercent;
+
+        private bool IsPercentMode { get { return _rdoPercent.Checked; } }
+
         public PromotionEditForm()
         {
             InitializeComponent();
@@ -46,11 +56,21 @@ namespace LittleEreseSystemV3.Forms
             Theme.StylePrimaryButton(btnSave);
             Theme.StyleSecondaryButton(btnCancel);
             lblConditions.Text = "Description";
-            lblValue.Text = "Promo price";
-            lblHint.Text = "Select 2 to 3 services, then set the total promo price.";
-            lblType.Visible = false;
-            cboType.Visible = false;
             chkApplyAll.Visible = false;
+            BuildDiscountTypeChoice();
+
+            try
+            {
+                PromotionRepository.GetDiscountLimits(out _minPercent, out _maxPercent);
+            }
+            catch (Exception ex)
+            {
+                // Without the limits no promotion can be validated, so the dialog cannot be used.
+                Messages.DbError(ex);
+                DialogResult = DialogResult.Cancel;
+                Close();
+                return;
+            }
 
             // The money columns of the preview show the peso sign (the designer only sets N2).
             colPrevRegular.DefaultCellStyle.Format = MoneyFormat;
@@ -61,7 +81,6 @@ namespace LittleEreseSystemV3.Forms
             _loading = true;
             try
             {
-                cboType.SelectedItem = "Fixed";
                 cboStatus.SelectedIndex = 0; // "Active"
 
                 // A new promo starts today and runs for a month; the owner can change both.
@@ -87,7 +106,124 @@ namespace LittleEreseSystemV3.Forms
 
             ApplyApplyAllState();
             UpdateSelectedCount();
+            UpdateValueCaption();
             UpdatePreview();
+        }
+
+        /// <summary>
+        /// Puts the "Discount percentage / Fixed price" radio buttons in the cell of the old
+        /// (hidden) promo type combo. Discount percentage is the default.
+        /// </summary>
+        private void BuildDiscountTypeChoice()
+        {
+            lblType.Text = "Discount type";
+            lblType.Visible = true;
+            // The caption row was hidden before; make room for it so Status is not cut off.
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + 36);
+            tlpLeft.Controls.Remove(cboType);
+            cboType.Dispose();
+
+            FlowLayoutPanel choice = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill, WrapContents = false,
+                Margin = new Padding(0), Padding = new Padding(0)
+            };
+            _rdoPercent = new RadioButton { Text = "Discount percentage", AutoSize = true, Checked = true,
+                Font = new Font("Segoe UI", 10F), Margin = new Padding(0, 2, 24, 0) };
+            _rdoFixed = new RadioButton { Text = "Fixed price", AutoSize = true,
+                Font = new Font("Segoe UI", 10F), Margin = new Padding(0, 2, 0, 0) };
+            choice.Controls.Add(_rdoPercent);
+            choice.Controls.Add(_rdoFixed);
+            tlpLeft.Controls.Add(choice, 0, 5);
+
+            // One handler is enough: the two buttons always change together.
+            _rdoPercent.CheckedChanged += delegate { if (!_loading) SwitchDiscountType(); };
+        }
+
+        /// <summary>
+        /// Converts the typed value to the other mode, so switching never loses the owner's number:
+        /// a promo price becomes its discount %, and a discount % becomes its promo price.
+        /// </summary>
+        private void SwitchDiscountType()
+        {
+            errorProvider1.Clear();
+            decimal regular = RegularTotalOfSelected();
+            decimal value;
+            _loading = true;
+            try
+            {
+                if (regular > 0m && Validators.TryMoney(txtValue.Text, out value) && value > 0m)
+                {
+                    txtValue.Text = IsPercentMode
+                        ? Math.Round((regular - value) * 100m / regular, 2, MidpointRounding.AwayFromZero).ToString("0.##")
+                        : PromotionRepository.PriceAfterDiscount(regular, value).ToString("0.00");
+                }
+                else if (IsPercentMode)
+                {
+                    txtValue.Text = string.Empty;
+                }
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            ApplyDefaultDiscount();
+            UpdateValueCaption();
+            UpdatePreview();
+        }
+
+        /// <summary>
+        /// In percentage mode, fills in the lowest allowed discount for the number of selected
+        /// services (2 services = 20%, 3 = 30% by default) unless the typed value already fits.
+        /// </summary>
+        private void ApplyDefaultDiscount()
+        {
+            if (!IsPercentMode) return;
+            int low, high;
+            if (!TryGetRange(out low, out high)) return;
+
+            decimal value;
+            if (!Validators.TryMoney(txtValue.Text, out value) || value < low || value > high || value <= 0m)
+            {
+                _loading = true;
+                try { txtValue.Text = Math.Max(low, 1).ToString(); }
+                finally { _loading = false; }
+            }
+        }
+
+        /// <summary>The allowed discount range (%) for the current number of ticked services.</summary>
+        private bool TryGetRange(out int low, out int high)
+        {
+            int count = _selectedServiceIds.Count;
+            low = 0;
+            high = 0;
+            if (_minPercent == null || count < 1 || count > PromotionRepository.MaxServicesPerPromo) return false;
+            low = _minPercent[count];
+            high = _maxPercent[count];
+            return true;
+        }
+
+        /// <summary>The value caption and the allowed-range hint under the value box.</summary>
+        private void UpdateValueCaption()
+        {
+            lblValue.Text = IsPercentMode ? "Discount (%)" : "Promo price (\u20B1)";
+
+            int low, high;
+            if (!TryGetRange(out low, out high))
+            {
+                lblHint.Text = "Select 1 to 3 services. The allowed discount depends on how many.";
+                return;
+            }
+
+            int count = _selectedServiceIds.Count;
+            string services = count + (count == 1 ? " service" : " services");
+            decimal regular = RegularTotalOfSelected();
+            lblHint.Text = IsPercentMode
+                ? "Allowed for " + services + ": " + low + "% to " + high + "% off."
+                : "Allowed for " + services + ": " + Money(PromotionRepository.PriceAfterDiscount(regular, high)) +
+                  " to " + Money(PromotionRepository.PriceAfterDiscount(regular, low)) +
+                  " (" + low + "% to " + high + "% off).";
         }
 
         /// <summary>Fills the category filter with "All categories" and the real category names.</summary>
@@ -226,12 +362,16 @@ namespace LittleEreseSystemV3.Forms
             txtName.Text = Db.Get<string>(row["promo_name"]);
             txtConditions.Text = Db.Get<string>(row["description"]);
 
-            cboType.SelectedItem = "Fixed";
-            if (cboType.SelectedIndex < 0) cboType.SelectedIndex = 1;
+            // A promo saved as a percentage reopens as one; older promos were all fixed prices.
+            decimal savedPercent = Db.Get<decimal>(row["discount_value"]);
+            bool percent = string.Equals(Db.Get<string>(row["discount_type"]), "Percentage",
+                StringComparison.OrdinalIgnoreCase) && savedPercent > 0m;
+            _rdoPercent.Checked = percent;
+            _rdoFixed.Checked = !percent;
             decimal savedPromoPrice = row.Table.Columns.Contains("promo_price") && row["promo_price"] != DBNull.Value
                 ? Db.Get<decimal>(row["promo_price"])
-                : Math.Max(0m, RegularTotalOfSelected() - Db.Get<decimal>(row["discount_value"]));
-            txtValue.Text = savedPromoPrice.ToString("0.00");
+                : Math.Max(0m, RegularTotalOfSelected() - savedPercent);
+            txtValue.Text = percent ? savedPercent.ToString("0.##") : savedPromoPrice.ToString("0.00");
 
             DateTime start = Db.Get<DateTime>(row["start_date"], DateTime.Today);
             DateTime end = Db.Get<DateTime>(row["end_date"], start);
@@ -268,13 +408,53 @@ namespace LittleEreseSystemV3.Forms
             if (chkApplyAll.Checked) return;
 
             int count = _selectedServiceIds.Count;
-            lblSelectedCount.Text = count + " of 3 services selected (minimum 2)";
+            lblSelectedCount.Text = count + " of " + PromotionRepository.MaxServicesPerPromo +
+                " services selected (minimum 1)";
+        }
+
+        /// <summary>
+        /// Works out the promo price from the typed value (a percent or a price, by the chosen
+        /// discount type) and checks it against the owner's range for this many services.
+        /// Returns null when the value is allowed, otherwise the sentence to show.
+        /// The preview and Save both use this, so they can never disagree.
+        /// </summary>
+        private string CheckValue(out decimal promoPrice)
+        {
+            promoPrice = 0m;
+            int low, high;
+            if (!TryGetRange(out low, out high))
+                return "A promotion must include 1 to " + PromotionRepository.MaxServicesPerPromo + " services.";
+
+            decimal value;
+            if (!Validators.TryMoney(txtValue.Text, out value) || value <= 0m)
+                return IsPercentMode ? "Enter the discount percentage." : "Enter a promo price greater than 0.";
+
+            int count = _selectedServiceIds.Count;
+            string services = count + (count == 1 ? " service" : " services");
+            decimal regular = RegularTotalOfSelected();
+            if (IsPercentMode)
+            {
+                promoPrice = Math.Max(0m, PromotionRepository.PriceAfterDiscount(regular, value));
+                if (value < low || value > high)
+                    return "For " + services + ", the discount must be from " + low + "% to " + high + "%.";
+            }
+            else
+            {
+                promoPrice = value;
+                decimal lowest = PromotionRepository.PriceAfterDiscount(regular, high);
+                decimal highest = PromotionRepository.PriceAfterDiscount(regular, low);
+                if (value < lowest || value > highest || value >= regular)
+                    return "For " + services + ", the promo price must be from " + Money(lowest) + " to " +
+                        Money(highest) + " (" + low + "% to " + high + "% off).";
+            }
+
+            return null;
         }
 
         /// <summary>
         /// Rebuilds the price preview and the three totals from the ticked services, the discount
-        /// type and the value. Every calculation goes through PromotionRepository.ComputeDiscount,
-        /// so the formula is never written a second time.
+        /// type and the value. The promo price is spread over the lines by their share of the
+        /// regular total, the same way Billing spreads a bill discount.
         /// </summary>
         private void UpdatePreview()
         {
@@ -303,8 +483,20 @@ namespace LittleEreseSystemV3.Forms
             }
 
             decimal promoPrice;
-            if (!Validators.TryMoney(txtValue.Text, out promoPrice)) promoPrice = 0m;
+            string problem = CheckValue(out promoPrice);
             decimal saving = regularTotal > promoPrice ? regularTotal - promoPrice : 0m;
+
+            if (regularTotal > 0m && promoPrice > 0m)
+            {
+                foreach (DataRow line in preview.Rows)
+                {
+                    decimal price = Db.Get<decimal>(line["regular_price"]);
+                    decimal linePromo = Math.Round(price * promoPrice / regularTotal, 2, MidpointRounding.AwayFromZero);
+                    line["promo_price"] = linePromo;
+                    line["saving"] = price - linePromo;
+                }
+            }
+
             dgvPreview.DataSource = preview;
             dgvPreview.ClearSelection();
             lblRegularTotal.Text = Money(regularTotal);
@@ -312,25 +504,24 @@ namespace LittleEreseSystemV3.Forms
             lblDropTotal.Text = Money(saving);
             lblPromoTotal.Text = Money(promoPrice);
             ShowTotals(true);
-            int selectedCount = _selectedServiceIds.Count;
-            if ((selectedCount == 2 || selectedCount == 3) && regularTotal > 0m && promoPrice > 0m)
+
+            if (_selectedServiceIds.Count == 0)
             {
-                decimal maxDiscount = selectedCount == 2 ? 0.30m : 0.50m;
-                decimal minimum = Math.Round(regularTotal * (1m - maxDiscount), 2,
-                    MidpointRounding.AwayFromZero);
-                bool invalid = promoPrice < minimum || promoPrice >= regularTotal;
-                lblPreviewNote.ForeColor = invalid ? Color.Firebrick : Theme.TextMuted;
-                lblPreviewNote.Text = invalid
-                    ? "Warning: for " + selectedCount + " services, promo price must be between " +
-                      Money(minimum) + " and less than " + Money(regularTotal) + "."
-                    : "Valid bundle. Maximum discount: " + (maxDiscount * 100m).ToString("0") + "%.";
+                lblPreviewNote.ForeColor = Theme.TextMuted;
+                lblPreviewNote.Text = "Select 1 to " + PromotionRepository.MaxServicesPerPromo +
+                    " services to start a promotion.";
+            }
+            else if (problem != null)
+            {
+                lblPreviewNote.ForeColor = Color.Firebrick;
+                lblPreviewNote.Text = problem;
             }
             else
             {
+                decimal percentOff = Math.Round(saving * 100m / regularTotal, 2, MidpointRounding.AwayFromZero);
                 lblPreviewNote.ForeColor = Theme.TextMuted;
-                lblPreviewNote.Text = selectedCount == 0
-                    ? "Select 2 or 3 services to start a promotion."
-                    : "Select 2 or 3 services and enter an eligible promo price.";
+                lblPreviewNote.Text = "Valid promo: " + percentOff.ToString("0.##") + "% off, promo price " +
+                    Money(promoPrice) + ".";
             }
         }
 
@@ -374,7 +565,8 @@ namespace LittleEreseSystemV3.Forms
             {
                 string name = txtName.Text.Trim();
                 string conditions = txtConditions.Text.Trim();
-                string type = "Fixed";
+                // Percentage sends the percent (the repository computes the price); Fixed sends the price.
+                string type = IsPercentMode ? "Percentage" : "Fixed";
 
                 decimal value;
                 Validators.TryMoney(txtValue.Text, out value);
@@ -443,66 +635,28 @@ namespace LittleEreseSystemV3.Forms
                 }
             }
 
-            // 2. A discount type must be chosen.
-            if (cboType.SelectedIndex < 0)
+            // 2. Little Erese promotions include 1 to 3 services.
+            int count = _selectedServiceIds.Count;
+            if (count < 1 || count > PromotionRepository.MaxServicesPerPromo)
             {
-                Validators.SetError(errorProvider1, cboType, "Choose a promo type.");
+                Validators.SetError(errorProvider1, dgvServicePick,
+                    "A promotion must include 1 to " + PromotionRepository.MaxServicesPerPromo + " services.");
                 ok = false;
             }
-
-            // 3. The value must be money above zero, and at most 100 for a percentage.
-            decimal value = 0m;
-            if (!Validators.IsPositiveMoney(txtValue.Text) || !Validators.TryMoney(txtValue.Text, out value))
+            else
             {
-                Validators.SetError(errorProvider1, txtValue, "Enter a value greater than 0.");
-                ok = false;
-            }
-            else if (cboType.SelectedIndex >= 0
-                && string.Equals(cboType.SelectedItem.ToString(), "Percentage", StringComparison.OrdinalIgnoreCase)
-                && !Validators.IsValidPercentage(value))
-            {
-                Validators.SetError(errorProvider1, txtValue, "A percentage must not be more than 100.");
-                ok = false;
-            }
-            else if (cboType.SelectedIndex >= 0
-                && string.Equals(cboType.SelectedItem.ToString(), "Fixed", StringComparison.OrdinalIgnoreCase)
-                && !chkApplyAll.Checked
-                && _selectedServiceIds.Count > 0
-                && value > RegularTotalOfSelected())
-            {
-                // A fixed amount can never be more than the services it is taken from.
-                Validators.SetError(errorProvider1, txtValue,
-                    "The promo price cannot be more than the regular total of the selected services (" +
-                    Money(RegularTotalOfSelected()) + ").");
-                ok = false;
-            }
-
-            // A bundle must be cheaper than its regular subtotal, but discount ceilings are
-            // 30% for 2 services and 50% for 3 services. Prevent accidental loss-leaders.
-            if (_selectedServiceIds.Count >= 2 && _selectedServiceIds.Count <= 3 && value > 0m)
-            {
-                decimal regular = RegularTotalOfSelected();
-                decimal ceiling = _selectedServiceIds.Count == 2 ? 0.30m : 0.50m;
-                decimal minimum = Math.Round(regular * (1m - ceiling), 2, MidpointRounding.AwayFromZero);
-                if (value >= regular || value < minimum)
+                // 3. The discount (percent or promo price) must be inside the owner's range for
+                // this many services (File Maintenance > Promos).
+                decimal promoPrice;
+                string problem = CheckValue(out promoPrice);
+                if (problem != null)
                 {
-                    Validators.SetError(errorProvider1, txtValue,
-                        "For " + _selectedServiceIds.Count + " services, enter a promo price from " +
-                        Money(minimum) + " to less than " + Money(regular) +
-                        " (maximum " + (ceiling * 100m).ToString("0") + "% discount).");
+                    Validators.SetError(errorProvider1, txtValue, problem);
                     ok = false;
                 }
             }
 
-            // 4. Little Erese promotions are bundles of 2 to 3 services only.
-            if (_selectedServiceIds.Count < 2 || _selectedServiceIds.Count > 3)
-            {
-                Validators.SetError(errorProvider1, dgvServicePick,
-                    "A promotion must include 2 or 3 services.");
-                ok = false;
-            }
-
-            // 5. The end date may not be before the start date.
+            // 4. The end date may not be before the start date.
             if (dtpEnd.Value.Date < dtpStart.Value.Date)
             {
                 Validators.SetError(errorProvider1, dtpEnd, "The end date must be on or after the start date.");
@@ -594,14 +748,14 @@ namespace LittleEreseSystemV3.Forms
 
             errorProvider1.Clear();
             UpdateSelectedCount();
+            ApplyDefaultDiscount();
+            UpdateValueCaption();
             UpdatePreview();
         }
 
         private void cboType_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (_loading) return;
-
-            UpdatePreview();
+            // The combo is replaced by the radio buttons in BuildDiscountTypeChoice.
         }
 
         private void txtValue_TextChanged(object sender, EventArgs e)

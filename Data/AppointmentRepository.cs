@@ -2919,7 +2919,7 @@ ORDER BY p.payment_id DESC",
         /// <summary>True when the payment method needs a reference number and a verified tick.</summary>
         private static bool NeedsReference(string paymentMethod)
         {
-            return string.Equals(paymentMethod, "GCash", StringComparison.OrdinalIgnoreCase)
+            return string.Equals(paymentMethod, "E-Wallet", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(paymentMethod, "Bank Transfer", StringComparison.OrdinalIgnoreCase);
         }
 

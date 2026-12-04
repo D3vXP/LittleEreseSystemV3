@@ -698,19 +698,19 @@ namespace LittleEreseSystemV3.Helpers
         }
 
         /// <summary>
-        /// The Appointments tab always shows the same five rows (zeros included), so the grid never
+        /// The Appointments tab always shows the same seven rows (zeros included), so the grid never
         /// looks broken on a quiet month.
         /// </summary>
         private static void CheckReportAppointmentStatusCounts()
         {
-            const string label = "ReportRepository.GetAppointmentStatusCounts(this month) returns 5 rows";
+            const string label = "ReportRepository.GetAppointmentStatusCounts(this month) returns 7 rows";
             try
             {
                 DateTime from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
                 DataTable counts = ReportRepository.GetAppointmentStatusCounts(from, DateTime.Today);
                 string message = label + " (got " + counts.Rows.Count + ")";
 
-                if (counts.Rows.Count == 5) Pass(message);
+                if (counts.Rows.Count == 7) Pass(message);
                 else Fail(message);
             }
             catch (Exception ex)

@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Windows.Forms;
 using LittleEreseSystemV3.Data;
@@ -25,8 +27,13 @@ namespace LittleEreseSystemV3.Controls
         private DateTime _generatedFrom;
         private DateTime _generatedTo;
         private bool _readyForRefresh;
-        private Label _lblRetainedCancellation;
-        private decimal _retainedCancellationAmount;
+
+        // The Sales tab figures of the last generated period. Export and Print reuse them, so
+        // the file, the paper and the screen always show the same numbers.
+        private int _servicesCount;
+        private decimal _gross, _savings, _netSales, _collected;
+        private decimal _retainedCancellation, _retainedNoShow, _outstanding;
+        private Label _tileGross, _tileSavings, _tileCollected, _tileCancellation, _tileNoShow, _tileOutstanding;
 
         public ucReports()
         {
@@ -59,28 +66,13 @@ namespace LittleEreseSystemV3.Controls
             Theme.StyleSecondaryButton(btnExport);
             Theme.StyleSecondaryButton(btnPrint);
 
-            // This income is shown separately from completed-service sales. Both are already
-            // included in verified cash/transfer collections; do not add them twice.
-            _lblRetainedCancellation = new Label
-            {
-                Dock = DockStyle.Top,
-                Height = 31,
-                AutoSize = false,
-                Font = new Font("Segoe UI Semibold", 10F),
-                ForeColor = Theme.PrimaryDark,
-                BackColor = Theme.InputBack,
-                Padding = new Padding(7, 0, 0, 0),
-                TextAlign = ContentAlignment.MiddleLeft,
-                Text = "Retained cancellation payments   ₱0.00"
-            };
-            tabSales.Controls.Add(_lblRetainedCancellation);
-            _lblRetainedCancellation.BringToFront();
+            BuildSalesSummaryStrip();
 
             // The Designer only says "N2"; money shows the peso sign at runtime as everywhere else.
             colSalesGross.DefaultCellStyle.Format = MoneyFormat;
             colSalesDiscount.DefaultCellStyle.Format = MoneyFormat;
             colSalesNet.DefaultCellStyle.Format = MoneyFormat;
-            colSalesNet.HeaderText = "Completed Service Sales (net of discounts)";
+            colSalesNet.HeaderText = "Net Sales";
             colMethodAmount.HeaderText = "Payments Collected";
             colMethodAmount.DefaultCellStyle.Format = MoneyFormat;
             colTopRevenue.DefaultCellStyle.Format = MoneyFormat;
@@ -195,7 +187,10 @@ namespace LittleEreseSystemV3.Controls
                 dgvCommissionReport.DataSource = ReportRepository.GetCommissionReport(from, to);
                 dgvAppointmentStatus.DataSource = ReportRepository.GetAppointmentStatusCounts(from, to);
                 dgvAppointmentSource.DataSource = ReportRepository.GetAppointmentSourceCounts(from, to);
-                _retainedCancellationAmount = ReportRepository.GetRetainedCancellationPayments(from, to);
+                DataRow summary = ReportRepository.GetSalesSummary(from, to);
+                _retainedCancellation = Db.Get<decimal>(summary["retained_cancellation"]);
+                _retainedNoShow = Db.Get<decimal>(summary["retained_no_show"]);
+                _outstanding = Db.Get<decimal>(summary["outstanding_balance"]);
             }
             catch (Exception ex)
             {
@@ -221,11 +216,26 @@ namespace LittleEreseSystemV3.Controls
         /// </summary>
         private void FillTotals()
         {
-            decimal netSales = 0m;
+            _servicesCount = 0;
+            _gross = 0m;
+            _savings = 0m;
+            _netSales = 0m;
             foreach (DataGridViewRow row in dgvSales.Rows)
             {
                 if (row.IsNewRow) continue;
-                netSales += Db.Get<decimal>(row.Cells["colSalesNet"].Value);
+                _servicesCount += Db.Get<int>(row.Cells["colSalesCount"].Value);
+                _gross += Db.Get<decimal>(row.Cells["colSalesGross"].Value);
+                _savings += Db.Get<decimal>(row.Cells["colSalesDiscount"].Value);
+                _netSales += Db.Get<decimal>(row.Cells["colSalesNet"].Value);
+            }
+
+            _collected = 0m;
+            int payments = 0;
+            foreach (DataGridViewRow row in dgvSalesByMethod.Rows)
+            {
+                if (row.IsNewRow) continue;
+                payments += Db.Get<int>(row.Cells["colMethodCount"].Value);
+                _collected += Db.Get<decimal>(row.Cells["colMethodAmount"].Value);
             }
 
             decimal commission = 0m;
@@ -235,11 +245,18 @@ namespace LittleEreseSystemV3.Controls
                 commission += Db.Get<decimal>(row.Cells["colRepTotal"].Value);
             }
 
-            lblSalesTotal.Text = "Completed service sales " + netSales.ToString(MoneyFormat);
-            if (_lblRetainedCancellation != null)
-                _lblRetainedCancellation.Text = "Retained cancellation payments   " +
-                    _retainedCancellationAmount.ToString(MoneyFormat) +
-                    "   (by cancellation date; already included in collections on the payment date)";
+            lblSalesTotal.Text = "Completed service sales " + _netSales.ToString(MoneyFormat);
+            lblMethodTitle.Text = "Collected by payment method  -  " + _collected.ToString(MoneyFormat) +
+                " from " + payments + (payments == 1 ? " payment" : " payments");
+            if (_tileGross != null)
+            {
+                _tileGross.Text = _gross.ToString(MoneyFormat);
+                _tileSavings.Text = _savings.ToString(MoneyFormat);
+                _tileCollected.Text = _collected.ToString(MoneyFormat);
+                _tileCancellation.Text = _retainedCancellation.ToString(MoneyFormat);
+                _tileNoShow.Text = _retainedNoShow.ToString(MoneyFormat);
+                _tileOutstanding.Text = _outstanding.ToString(MoneyFormat);
+            }
             lblCommissionTotal.Text = "Total commission " + commission.ToString(MoneyFormat);
 
             int completed = 0;
@@ -276,19 +293,9 @@ namespace LittleEreseSystemV3.Controls
             DataGridView grid = GridForSelectedTab();
             if (tabReports.SelectedTab == tabSales)
             {
-                decimal completedSales = 0m;
-                decimal collections = 0m;
-                foreach (DataGridViewRow row in dgvSales.Rows)
-                    if (!row.IsNewRow) completedSales += Db.Get<decimal>(row.Cells["colSalesNet"].Value);
-                foreach (DataGridViewRow row in dgvSalesByMethod.Rows)
-                    if (!row.IsNewRow) collections += Db.Get<decimal>(row.Cells["colMethodAmount"].Value);
-                CsvExporter.Export(grid, FileNameForSelectedTab(),
-                    new[] { "Period", "Completed service sales", "Retained cancellation payments",
-                        "Payments collected", "Accounting note" },
-                    new[] { _generatedFrom.ToString("yyyy-MM-dd") + " to " + _generatedTo.ToString("yyyy-MM-dd"),
-                        completedSales.ToString(MoneyFormat), _retainedCancellationAmount.ToString(MoneyFormat),
-                        collections.ToString(MoneyFormat),
-                        "Retention is dated at cancellation; collections by payment date. No double counting." });
+                string[] labels, values;
+                SalesSummaryLines(true, out labels, out values);
+                CsvExporter.Export(grid, FileNameForSelectedTab(), labels, values);
                 return;
             }
             CsvExporter.Export(grid, FileNameForSelectedTab());
@@ -300,43 +307,63 @@ namespace LittleEreseSystemV3.Controls
             // Completed-service sales and cash collections use different dates by design.
             if (tabReports.SelectedTab == tabSales)
             {
-                decimal gross = 0m, savings = 0m, net = 0m, collections = 0m;
-                int services = 0;
-                foreach (DataGridViewRow row in dgvSales.Rows)
-                {
-                    if (row.IsNewRow) continue;
-                    services += Db.Get<int>(row.Cells["colSalesCount"].Value);
-                    gross += Db.Get<decimal>(row.Cells["colSalesGross"].Value);
-                    savings += Db.Get<decimal>(row.Cells["colSalesDiscount"].Value);
-                    net += Db.Get<decimal>(row.Cells["colSalesNet"].Value);
-                }
-                foreach (DataGridViewRow row in dgvSalesByMethod.Rows)
-                {
-                    if (row.IsNewRow) continue;
-                    collections += Db.Get<decimal>(row.Cells["colMethodAmount"].Value);
-                }
                 // All displayed totals and the print summary must reconcile to the cent.
-                if (Math.Abs((gross - savings) - net) > 0.01m)
+                if (Math.Abs((_gross - _savings) - _netSales) > 0.01m)
                 {
                     Messages.Warn("The service sales totals do not reconcile. Refresh the report before printing.");
                     return;
                 }
+                string[] labels, values;
+                SalesSummaryLines(false, out labels, out values);
                 GridPrinter.Print(dgvSales, "Sales report", new GridPrinter.PrintSummary
                 {
                     Period = "Reporting period: " + _generatedFrom.ToString("MMM dd, yyyy") +
                              "  -  " + _generatedTo.ToString("MMM dd, yyyy"),
-                    Labels = new[] { "Completed services", "Gross completed service value", "Promo savings",
-                        "Completed service sales", "Retained cancelled-booking payments", "Payments collected" },
-                    Values = new[] { services.ToString("N0"), gross.ToString(MoneyFormat),
-                        savings.ToString(MoneyFormat), net.ToString(MoneyFormat),
-                        _retainedCancellationAmount.ToString(MoneyFormat), collections.ToString(MoneyFormat) },
+                    Labels = labels,
+                    Values = values,
                     Note = "Completed services are not the same as collected cash. " +
-                           "Cancellation retention is dated when the booking was cancelled; collections are dated when paid. " +
-                           "Retained payments are already included in collected cash, not added again."
+                           "Cancellation retention is dated when the booking was cancelled, no-show fees on the missed service date; " +
+                           "collections are dated when paid. Retained money is already inside collections, not added again."
                 });
             }
             else
                 GridPrinter.Print(GridForSelectedTab(), TitleForSelectedTab());
+        }
+
+        /// <summary>
+        /// The Sales tab summary for the CSV file (with the period and a note) and for the printout:
+        /// sales, promo savings, collections per payment method, retained money and what is still owed.
+        /// </summary>
+        private void SalesSummaryLines(bool forFile, out string[] labels, out string[] values)
+        {
+            List<string> l = new List<string>();
+            List<string> v = new List<string>();
+            if (forFile)
+            {
+                l.Add("Period");
+                v.Add(_generatedFrom.ToString("yyyy-MM-dd") + " to " + _generatedTo.ToString("yyyy-MM-dd"));
+            }
+            l.Add("Completed services"); v.Add(_servicesCount.ToString("N0"));
+            l.Add("Gross completed service value"); v.Add(_gross.ToString(MoneyFormat));
+            l.Add("Promo savings"); v.Add(_savings.ToString(MoneyFormat));
+            l.Add("Completed service sales"); v.Add(_netSales.ToString(MoneyFormat));
+            l.Add("Payments collected"); v.Add(_collected.ToString(MoneyFormat));
+            foreach (DataGridViewRow row in dgvSalesByMethod.Rows)
+            {
+                if (row.IsNewRow) continue;
+                l.Add("Collected - " + Db.Get<string>(row.Cells["colMethodName"].Value));
+                v.Add(Db.Get<decimal>(row.Cells["colMethodAmount"].Value).ToString(MoneyFormat));
+            }
+            l.Add("Retained cancellation payments"); v.Add(_retainedCancellation.ToString(MoneyFormat));
+            l.Add("Retained no-show fees"); v.Add(_retainedNoShow.ToString(MoneyFormat));
+            l.Add("Outstanding balance (bookings in period)"); v.Add(_outstanding.ToString(MoneyFormat));
+            if (forFile)
+            {
+                l.Add("Accounting note");
+                v.Add("Retention is dated at cancellation / missed service; collections by payment date. No double counting.");
+            }
+            labels = l.ToArray();
+            values = v.ToArray();
         }
 
         /// <summary>
@@ -372,8 +399,9 @@ namespace LittleEreseSystemV3.Controls
             TabPage page = tabReports.SelectedTab;
             string caption = page == null ? "sales" : page.Text.Trim().ToLowerInvariant().Replace(" ", "-");
 
-            return caption + "-" + dtpFrom.Value.ToString("yyyyMMdd") + "-" +
-                dtpTo.Value.ToString("yyyyMMdd");
+            // The generated period, not unsubmitted picker edits, names the file.
+            return caption + "-" + _generatedFrom.ToString("yyyyMMdd") + "-" +
+                _generatedTo.ToString("yyyyMMdd");
         }
 
         // ---------------------------------------------------------------- cells and roles
@@ -415,6 +443,56 @@ namespace LittleEreseSystemV3.Controls
             e.CellStyle.SelectionForeColor = Theme.TextDark;
         }
 
+        /// <summary>
+        /// The row of figures under the Sales headline: gross value, promo savings, payments
+        /// collected, retained cancellation payments, retained no-show fees and what is still owed.
+        /// </summary>
+        private void BuildSalesSummaryStrip()
+        {
+            TableLayoutPanel strip = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 58, ColumnCount = 6, RowCount = 1,
+                Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 8), BackColor = tabSales.BackColor
+            };
+            for (int i = 0; i < 6; i++) strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 6));
+            strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            _tileGross = SummaryTile(strip, 0, "Gross service value");
+            _tileSavings = SummaryTile(strip, 1, "Promo savings");
+            _tileCollected = SummaryTile(strip, 2, "Payments collected");
+            _tileCancellation = SummaryTile(strip, 3, "Retained cancellations");
+            _tileNoShow = SummaryTile(strip, 4, "No-show fees retained");
+            _tileOutstanding = SummaryTile(strip, 5, "Outstanding balance");
+
+            tabSales.Controls.Add(strip);
+            // Docked after the headline and the payment panel but before the Fill grid, so it
+            // gets its own space (the old retained-cancellation line was docked last and vanished).
+            tabSales.Controls.SetChildIndex(strip, tabSales.Controls.GetChildIndex(dgvSales) + 1);
+        }
+
+        private static Label SummaryTile(TableLayoutPanel strip, int column, string caption)
+        {
+            Panel tile = new Panel
+            {
+                Dock = DockStyle.Fill, BackColor = Theme.Surface,
+                Margin = new Padding(column == 0 ? 0 : 6, 0, 0, 0), Padding = new Padding(9, 4, 6, 2)
+            };
+            Label value = new Label
+            {
+                Dock = DockStyle.Fill, Font = new Font("Segoe UI Semibold", 11F), ForeColor = Theme.TextDark,
+                TextAlign = ContentAlignment.MiddleLeft, Text = 0m.ToString(MoneyFormat)
+            };
+            Label title = new Label
+            {
+                Dock = DockStyle.Top, Height = 17, Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Theme.TextMuted, Text = caption
+            };
+            tile.Controls.Add(value);
+            tile.Controls.Add(title);
+            strip.Controls.Add(tile, column, 0);
+            return value;
+        }
+
         /// <summary>Empties the page for a user who is not allowed to see it.</summary>
         private void ClearAll()
         {
@@ -441,8 +519,6 @@ namespace LittleEreseSystemV3.Controls
             }
 
             lblSalesTotal.Text = "Completed service sales " + 0m.ToString(MoneyFormat);
-            _retainedCancellationAmount = 0m;
-            if (_lblRetainedCancellation != null) _lblRetainedCancellation.Text = "Retained cancellation payments   ₱0.00";
             lblCommissionTotal.Text = "Total commission " + 0m.ToString(MoneyFormat);
             lblTotalAppointments.Text = "0";
             lblCompletedCount.Text = "0";

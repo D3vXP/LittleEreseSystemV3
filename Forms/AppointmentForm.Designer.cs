@@ -962,7 +962,7 @@
             this.cboPayMethod.FormattingEnabled = true;
             this.cboPayMethod.Items.AddRange(new object[] {
             "Cash",
-            "GCash",
+            "E-Wallet",
             "Bank Transfer"});
             this.cboPayMethod.Location = new System.Drawing.Point(150, 27);
             this.cboPayMethod.Name = "cboPayMethod";
@@ -1018,7 +1018,7 @@
             this.chkPayVerified.Name = "chkPayVerified";
             this.chkPayVerified.Size = new System.Drawing.Size(540, 24);
             this.chkPayVerified.TabIndex = 6;
-            this.chkPayVerified.Text = "I verified this payment in the GCash / bank app";
+            this.chkPayVerified.Text = "I verified this payment in the E-Wallet / bank app";
             this.chkPayVerified.UseVisualStyleBackColor = true;
             // 
             // lblPayNote
@@ -1029,7 +1029,7 @@
             this.lblPayNote.Name = "lblPayNote";
             this.lblPayNote.Size = new System.Drawing.Size(910, 38);
             this.lblPayNote.TabIndex = 7;
-            this.lblPayNote.Text = "GCash and bank transfers need a reference number and a verified tick. A walk-in " +
+            this.lblPayNote.Text = "E-Wallet and bank transfers need a reference number and a verified tick. A walk-in " +
     "booking needs no downpayment.";
             // 
             // lblNotes

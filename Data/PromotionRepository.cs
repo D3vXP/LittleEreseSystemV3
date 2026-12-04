@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using LittleEreseSystemV3.Helpers;
 
 namespace LittleEreseSystemV3.Data
 {
@@ -15,6 +16,73 @@ namespace LittleEreseSystemV3.Data
     {
         /// <summary>How many service names the "applies_to" column shows before " +N more".</summary>
         private const int AppliesToNameLimit = 3;
+
+        /// <summary>A promotion bundles 1 to this many services.</summary>
+        public const int MaxServicesPerPromo = 3;
+
+        // Default discount range (%) by number of services (index = service count, 1 to 3).
+        // The owner can change them in File Maintenance > Promos; these apply until then.
+        private static readonly int[] DefaultMinDiscount = { 0, 10, 20, 30 };
+        private static readonly int[] DefaultMaxDiscount = { 0, 20, 30, 50 };
+
+        /// <summary>
+        /// The allowed discount range (%) per number of services, index 1 to 3.
+        /// A missing policy row falls back to the default.
+        /// </summary>
+        public static void GetDiscountLimits(out int[] minPercent, out int[] maxPercent)
+        {
+            minPercent = (int[])DefaultMinDiscount.Clone();
+            maxPercent = (int[])DefaultMaxDiscount.Clone();
+
+            DataTable rows = Db.Query(
+                "SELECT policy_key, int_value FROM PostDefensePolicies " +
+                "WHERE policy_key IN ('PromoMinDiscount1','PromoMinDiscount2','PromoMinDiscount3', " +
+                "                     'PromoMaxDiscount1','PromoMaxDiscount2','PromoMaxDiscount3')");
+            foreach (DataRow row in rows.Rows)
+            {
+                string key = Db.Get<string>(row["policy_key"]);
+                int count = key[key.Length - 1] - '0';
+                int value = Db.Get<int>(row["int_value"]);
+                if (key.StartsWith("PromoMin", StringComparison.Ordinal)) minPercent[count] = value;
+                else maxPercent[count] = value;
+            }
+        }
+
+        /// <summary>Saves the owner's discount ranges (index 1 to 3). Admin only.</summary>
+        public static void SetDiscountLimits(int[] minPercent, int[] maxPercent)
+        {
+            if (!Session.IsAdmin) throw new InvalidOperationException("Only Admin may change promo discount limits.");
+            for (int n = 1; n <= MaxServicesPerPromo; n++)
+            {
+                // 100% would make the promo price zero, which a promotion may not have.
+                if (minPercent[n] < 0 || maxPercent[n] < 1 || maxPercent[n] > 99 || minPercent[n] > maxPercent[n])
+                    throw new InvalidOperationException("For " + n + (n == 1 ? " service" : " services") +
+                        ", the lowest discount must be 0-99% and not more than the highest discount (1-99%).");
+            }
+
+            Db.Execute(
+@"MERGE PostDefensePolicies AS t
+USING (VALUES ('PromoMinDiscount1', @min1), ('PromoMaxDiscount1', @max1),
+              ('PromoMinDiscount2', @min2), ('PromoMaxDiscount2', @max2),
+              ('PromoMinDiscount3', @min3), ('PromoMaxDiscount3', @max3)) AS s(policy_key, int_value)
+ON t.policy_key = s.policy_key
+WHEN MATCHED THEN UPDATE SET int_value = s.int_value
+WHEN NOT MATCHED THEN INSERT (policy_key, int_value, explanation)
+     VALUES (s.policy_key, s.int_value, 'Promo discount limit (%) set in File Maintenance.');",
+                Db.P("@min1", minPercent[1]), Db.P("@max1", maxPercent[1]),
+                Db.P("@min2", minPercent[2]), Db.P("@max2", maxPercent[2]),
+                Db.P("@min3", minPercent[3]), Db.P("@max3", maxPercent[3]));
+
+            ActivityRepository.Log(Session.UserId, "Update Promo Limits", "Promotions",
+                "1 service " + minPercent[1] + "-" + maxPercent[1] + "%, 2 services " + minPercent[2] + "-" +
+                maxPercent[2] + "%, 3 services " + minPercent[3] + "-" + maxPercent[3] + "%");
+        }
+
+        /// <summary>The promo price after taking percent off the regular total, to the centavo.</summary>
+        public static decimal PriceAfterDiscount(decimal regularTotal, decimal percent)
+        {
+            return Math.Round(regularTotal * (100m - percent) / 100m, 2, MidpointRounding.AwayFromZero);
+        }
 
         /// <summary>
         /// Moves every promotion whose end date has passed to status 'Expired'.
@@ -185,12 +253,13 @@ namespace LittleEreseSystemV3.Data
 
             HashSet<int> uniqueServices = new HashSet<int>();
             foreach (int serviceId in serviceIds) if (serviceId > 0) uniqueServices.Add(serviceId);
-            if (uniqueServices.Count < 2 || uniqueServices.Count > 3)
-                throw new InvalidOperationException("A promotion must include 2 or 3 services.");
+            int count = uniqueServices.Count;
+            if (count < 1 || count > MaxServicesPerPromo)
+                throw new InvalidOperationException("A promotion must include 1 to " + MaxServicesPerPromo + " services.");
             if (startDate.Date > endDate.Date || endDate.Date > startDate.Date.AddDays(120))
                 throw new InvalidOperationException("Promotion dates must cover no more than 120 days.");
             if (discountValue <= 0m)
-                throw new InvalidOperationException("A promotion price must be greater than zero.");
+                throw new InvalidOperationException("The promotion value must be greater than zero.");
             decimal originalPrice = 0m;
             foreach (int id in uniqueServices)
             {
@@ -198,12 +267,37 @@ namespace LittleEreseSystemV3.Data
                 if (item == null) throw new InvalidOperationException("The promotion contains a missing service.");
                 originalPrice += Db.Get<decimal>(item["price"]);
             }
-            decimal maxDiscount = uniqueServices.Count == 2 ? 0.30m : 0.50m;
-            decimal minPrice = Math.Round(originalPrice * (1m - maxDiscount), 2, MidpointRounding.AwayFromZero);
-            if (discountValue < minPrice || discountValue >= originalPrice)
-                throw new InvalidOperationException("Promo price must be between " + minPrice.ToString("N2") +
-                    " and less than " + originalPrice.ToString("N2") + " (maximum " +
-                    (maxDiscount * 100m).ToString("0") + "% savings for " + uniqueServices.Count + " services).");
+
+            // Percentage: discountValue is the percent and the price is computed here from the
+            // current service prices. Fixed: discountValue is the promo price itself.
+            // Either way the discount must stay inside the owner's range for this many services.
+            bool percentage = string.Equals(discountType, "Percentage", StringComparison.OrdinalIgnoreCase);
+            int[] minPercent, maxPercent;
+            GetDiscountLimits(out minPercent, out maxPercent);
+            int lowPercent = minPercent[count], highPercent = maxPercent[count];
+            string services = count + (count == 1 ? " service" : " services");
+            decimal promoPrice;
+            if (percentage)
+            {
+                if (discountValue < lowPercent || discountValue > highPercent)
+                    throw new InvalidOperationException("For " + services + ", the discount must be from " +
+                        lowPercent + "% to " + highPercent + "%.");
+                promoPrice = PriceAfterDiscount(originalPrice, discountValue);
+            }
+            else
+            {
+                decimal lowestPrice = PriceAfterDiscount(originalPrice, highPercent);
+                decimal highestPrice = PriceAfterDiscount(originalPrice, lowPercent);
+                if (discountValue < lowestPrice || discountValue > highestPrice || discountValue >= originalPrice)
+                    throw new InvalidOperationException("For " + services + ", the promo price must be from " +
+                        lowestPrice.ToString("N2") + " to " + highestPrice.ToString("N2") + " (" + lowPercent +
+                        "% to " + highPercent + "% off) and less than " + originalPrice.ToString("N2") + ".");
+                promoPrice = discountValue;
+            }
+            if (promoPrice <= 0m)
+                throw new InvalidOperationException("A promotion price must be greater than zero.");
+            string storedType = percentage ? "Percentage" : "Fixed";
+            decimal storedPercent = percentage ? discountValue : 0m;
 
             using (SqlConnection connection = Db.CreateConnection())
             {
@@ -234,14 +328,16 @@ namespace LittleEreseSystemV3.Data
                         {
                             using (SqlCommand update = new SqlCommand(
                                 "UPDATE Promotions SET promo_name = @promo_name, description = @description, " +
-                                "       discount_type = 'Fixed', discount_value = 0, promo_price = @discount_value, " +
+                                "       discount_type = @discount_type, discount_value = @percent, promo_price = @promo_price, " +
                                 "       start_date = @start_date, end_date = @end_date, status = @status " +
                                 "WHERE promo_id = @promo_id",
                                 connection, transaction))
                             {
                                 update.Parameters.Add(Db.P("@promo_name", name));
                                 update.Parameters.Add(Db.P("@description", description));
-                                update.Parameters.Add(Db.P("@discount_value", discountValue));
+                                update.Parameters.Add(Db.P("@discount_type", storedType));
+                                update.Parameters.Add(Db.P("@percent", storedPercent));
+                                update.Parameters.Add(Db.P("@promo_price", promoPrice));
                                 update.Parameters.Add(Db.P("@start_date", startDate.Date));
                                 update.Parameters.Add(Db.P("@end_date", endDate.Date));
                                 update.Parameters.Add(Db.P("@status", status));
@@ -257,14 +353,16 @@ namespace LittleEreseSystemV3.Data
                             using (SqlCommand insert = new SqlCommand(
                                 "INSERT INTO Promotions (promo_name, description, discount_type, discount_value, promo_price, " +
                                 "                        start_date, end_date, status) " +
-                                "VALUES (@promo_name, @description, 'Fixed', 0, @discount_value, " +
+                                "VALUES (@promo_name, @description, @discount_type, @percent, @promo_price, " +
                                 "        @start_date, @end_date, @status); " +
                                 "SELECT CAST(SCOPE_IDENTITY() AS int);",
                                 connection, transaction))
                             {
                                 insert.Parameters.Add(Db.P("@promo_name", name));
                                 insert.Parameters.Add(Db.P("@description", description));
-                                insert.Parameters.Add(Db.P("@discount_value", discountValue));
+                                insert.Parameters.Add(Db.P("@discount_type", storedType));
+                                insert.Parameters.Add(Db.P("@percent", storedPercent));
+                                insert.Parameters.Add(Db.P("@promo_price", promoPrice));
                                 insert.Parameters.Add(Db.P("@start_date", startDate.Date));
                                 insert.Parameters.Add(Db.P("@end_date", endDate.Date));
                                 insert.Parameters.Add(Db.P("@status", status));

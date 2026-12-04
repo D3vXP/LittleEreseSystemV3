@@ -85,6 +85,20 @@ namespace LittleEreseSystemV3.Forms
             lblScheduleHint.Width = 428;
             lblScheduleHint.Height = 58;
             lblScheduleHint.Text = "If a client wants multiple sessions, choose the number of sessions while creating the appointment. Follow-up visits are scheduled weekly at the same time.";
+
+            // Duration of one session, editable for every service. It used to sit under
+            // the hint text above and could not be seen, so place it below the hint.
+            lblDuration.Text = "Duration (minutes)";
+            lblDuration.Visible = true;
+            lblDuration.Left = 16;
+            lblDuration.Top = 372;
+            lblDuration.Width = 160;
+            nudDuration.Visible = true;
+            nudDuration.Left = 16;
+            nudDuration.Top = 392;
+            nudDuration.Width = 110;
+            lblDuration.BringToFront();
+            nudDuration.BringToFront();
         }
 
         private void ApplyViewOnlyMode()

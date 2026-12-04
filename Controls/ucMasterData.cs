@@ -123,6 +123,7 @@ namespace LittleEreseSystemV3.Controls
             ucStaffManagement staffEditor = new ucStaffManagement { Dock = DockStyle.Fill };
             servicesPage.Controls.Add(servicesEditor);
             promotionsPage.Controls.Add(promotionsEditor);
+            promotionsPage.Controls.Add(PromoLimitsBar());
             staffPage.Controls.Add(staffEditor);
             content.Controls.Add(staffPage);
             content.Controls.Add(servicesPage);
@@ -589,6 +590,13 @@ namespace LittleEreseSystemV3.Controls
                     RefreshLists();
                     graceMinutes.Value = Math.Min(graceMinutes.Maximum,
                         (decimal)ServiceOperationsRepository.GraceMinutes());
+                    int[] minPercent, maxPercent;
+                    PromotionRepository.GetDiscountLimits(out minPercent, out maxPercent);
+                    for (int n = 1; n <= PromotionRepository.MaxServicesPerPromo; n++)
+                    {
+                        promoMinPercent[n].Value = Math.Max(promoMinPercent[n].Minimum, Math.Min(promoMinPercent[n].Maximum, minPercent[n]));
+                        promoMaxPercent[n].Value = Math.Max(promoMaxPercent[n].Minimum, Math.Min(promoMaxPercent[n].Maximum, maxPercent[n]));
+                    }
                 }
                 catch (Exception ex) { Messages.DbError(ex); }
             };
@@ -900,6 +908,70 @@ namespace LittleEreseSystemV3.Controls
                 Font = new Font("Segoe UI Semibold", 9F), ForeColor = Color.Firebrick,
                 Margin = new Padding(2, 3, 0, 0) });
             return panel;
+        }
+
+        // Lowest / highest promo discount (%) for 1, 2 and 3 services (index = service count).
+        private readonly NumericUpDown[] promoMinPercent = new NumericUpDown[PromotionRepository.MaxServicesPerPromo + 1];
+        private readonly NumericUpDown[] promoMaxPercent = new NumericUpDown[PromotionRepository.MaxServicesPerPromo + 1];
+
+        /// <summary>
+        /// The bar above the promo list where the owner sets the allowed discount range for a
+        /// promo of 1, 2 or 3 services. The promo editor refuses anything outside it.
+        /// </summary>
+        private Control PromoLimitsBar()
+        {
+            FlowLayoutPanel bar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 50, WrapContents = false, AutoScroll = true,
+                BackColor = Theme.InputBack, Padding = new Padding(12, 8, 8, 4)
+            };
+            bar.Controls.Add(BarText("Promo discount limits", true, 18));
+            for (int n = 1; n <= PromotionRepository.MaxServicesPerPromo; n++)
+            {
+                promoMinPercent[n] = PercentBox(0);
+                promoMaxPercent[n] = PercentBox(1);
+                bar.Controls.Add(BarText(n + (n == 1 ? " service:" : " services:"), false, 4));
+                bar.Controls.Add(promoMinPercent[n]);
+                bar.Controls.Add(BarText("% to", false, 4));
+                bar.Controls.Add(promoMaxPercent[n]);
+                bar.Controls.Add(BarText("%", false, 20));
+            }
+
+            Button save = ActionButton("Save Limits", true);
+            save.Width = 120;
+            save.Margin = new Padding(0, 0, 0, 0);
+            save.Click += delegate
+            {
+                int[] minPercent = new int[PromotionRepository.MaxServicesPerPromo + 1];
+                int[] maxPercent = new int[PromotionRepository.MaxServicesPerPromo + 1];
+                for (int n = 1; n <= PromotionRepository.MaxServicesPerPromo; n++)
+                {
+                    minPercent[n] = (int)promoMinPercent[n].Value;
+                    maxPercent[n] = (int)promoMaxPercent[n].Value;
+                }
+                try
+                {
+                    PromotionRepository.SetDiscountLimits(minPercent, maxPercent);
+                    Messages.Info("Promo discount limits updated. New and edited promotions must stay within them.");
+                }
+                catch (InvalidOperationException ex) { Messages.Warn(ex.Message); }
+                catch (Exception ex) { Messages.DbError(ex); }
+            };
+            bar.Controls.Add(save);
+            return bar;
+        }
+
+        private static NumericUpDown PercentBox(int minimum)
+        {
+            return new NumericUpDown { Minimum = minimum, Maximum = 99, Width = 52,
+                Font = new Font("Segoe UI", 10F), Margin = new Padding(0, 3, 4, 0) };
+        }
+
+        private static Label BarText(string text, bool heading, int rightMargin)
+        {
+            return new Label { Text = text, AutoSize = true, ForeColor = Theme.TextDark,
+                Font = new Font(heading ? "Segoe UI Semibold" : "Segoe UI", 10F),
+                Margin = new Padding(0, 7, rightMargin, 0) };
         }
 
         private static Button ActionButton(string title, bool primary)

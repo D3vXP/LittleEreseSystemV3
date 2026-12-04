@@ -886,7 +886,7 @@ namespace LittleEreseSystemV3.Controls
 
             _cboInlineMethod = new ComboBox();
             _cboInlineMethod.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboInlineMethod.Items.AddRange(new object[] { "Cash", "GCash", "Bank Transfer" });
+            _cboInlineMethod.Items.AddRange(new object[] { "Cash", "E-Wallet", "Bank Transfer" });
             if (_cboInlineMethod.Items.Count > 0) _cboInlineMethod.SelectedIndex = 0;
             Panel methodBox = InlineFieldPanel("Payment Method *", _cboInlineMethod);
             methodBox.Margin = new Padding(0, 2, 6, 2);
@@ -894,7 +894,7 @@ namespace LittleEreseSystemV3.Controls
             _cboInlineMethod.SelectedIndexChanged += delegate { ApplyInlineMethod(); };
 
             _txtInlineReference = new TextBox();
-            Panel referenceBox = InlineFieldPanel("Reference No. (GCash / Bank) *", _txtInlineReference);
+            Panel referenceBox = InlineFieldPanel("Reference No. (E-Wallet / Bank) *", _txtInlineReference);
             referenceBox.Margin = new Padding(6, 2, 0, 2);
             paymentGrid.Controls.Add(referenceBox, 1, 2);
 

@@ -739,6 +739,25 @@ namespace LittleEreseSystemV3.Forms
             billingCard.Controls.Add(billing);
             billing.Controls.Add(InstantHeading("Billing / Payment"), 0, 0);
 
+            // On shorter screens the bottom of this card (instruction text and the
+            // "Proceed with Walk-in Service" button) was cut off. Let the card scroll
+            // vertically once it is shorter than the height its rows need. Row heights
+            // are read at runtime because Windows display scaling enlarges them.
+            billingCard.AutoScroll = true;
+            EventHandler fitBillingCard = delegate
+            {
+                float needed = billing.Padding.Vertical + 56F; // 56 = room for the instruction text
+                foreach (RowStyle style in billing.RowStyles)
+                {
+                    if (style.SizeType == SizeType.Absolute) needed += style.Height;
+                }
+                int minHeight = (int)Math.Ceiling(needed);
+                if (billingCard.AutoScrollMinSize.Height != minHeight)
+                    billingCard.AutoScrollMinSize = new Size(0, minHeight);
+            };
+            billingCard.SizeChanged += fitBillingCard;
+            fitBillingCard(billingCard, EventArgs.Empty);
+
             Panel summary = new Panel { Dock = DockStyle.Fill,
                 BackColor = Color.FromArgb(249, 241, 226), Margin = new Padding(0, 2, 0, 6),
                 Padding = new Padding(12, 9, 12, 8) };
@@ -769,7 +788,7 @@ namespace LittleEreseSystemV3.Forms
                 Margin = new Padding(0, 0, 0, 6) };
             billing.Controls.Add(instantPaymentNotice, 0, 2);
             wMethod = Combo(140);
-            wMethod.Items.AddRange(new object[] { "Cash", "GCash", "Bank Transfer" });
+            wMethod.Items.AddRange(new object[] { "Cash", "E-Wallet", "Bank Transfer" });
             wMethod.SelectedIndex = 0;
             instantPaymentAmount = new TextBox { ReadOnly = true, BackColor = Theme.InputBack,
                 Text = "0.00", Font = new Font("Segoe UI Semibold", 10F), TextAlign = HorizontalAlignment.Left };
@@ -804,7 +823,7 @@ namespace LittleEreseSystemV3.Forms
             payment2.Controls.Add(changeCard, 1, 0);
             billing.Controls.Add(payment2, 0, 4);
             TableLayoutPanel payment3 = InstantTwoFields();
-            payment3.Controls.Add(InstantBillingField("Reference No. (GCash / Bank) *", wReference), 0, 0);
+            payment3.Controls.Add(InstantBillingField("Reference No. (E-Wallet / Bank) *", wReference), 0, 0);
             payment3.Controls.Add(InstantBillingField("Recorded by (automatic)", recordedBy), 1, 0);
             billing.Controls.Add(payment3, 0, 5);
 
@@ -881,7 +900,7 @@ namespace LittleEreseSystemV3.Forms
                 { Messages.Warn("Choose a client and add one to three services before proceeding."); return; }
                 bool cashPayment = Convert.ToString(wMethod.SelectedItem) == "Cash";
                 if (!cashPayment && string.IsNullOrWhiteSpace(wReference.Text))
-                { Messages.Warn("Enter the bank or GCash transfer reference."); return; }
+                { Messages.Warn("Enter the bank or E-Wallet transfer reference."); return; }
                 if (cashPayment)
                 {
                     decimal tendered;
@@ -1229,7 +1248,7 @@ namespace LittleEreseSystemV3.Forms
             page.Controls.Add(instantPayments);
             FlowLayoutPanel toolbar = Bar(95);
             page.Controls.Add(toolbar);
-            toolbar.Controls.Add(Caption("Verification evidence / independent bank or GCash transaction (required)"));
+            toolbar.Controls.Add(Caption("Verification evidence / independent bank or E-Wallet transaction (required)"));
             instantReviewNote = new TextBox { Width = 380, Height = 64,
                 Multiline = true, ScrollBars = ScrollBars.Vertical };
             toolbar.Controls.Add(instantReviewNote);
@@ -1254,7 +1273,7 @@ namespace LittleEreseSystemV3.Forms
             int id = RowId(instantPayments, "visit_id");
             if (id <= 0) { Messages.Warn("Select an instant payment first."); return; }
             if (string.IsNullOrWhiteSpace(instantReviewNote.Text))
-            { Messages.Warn("Provide independent bank/GCash evidence or a reason for rejection."); return; }
+            { Messages.Warn("Provide independent bank/E-Wallet evidence or a reason for rejection."); return; }
             try
             {
                 ServiceOperationsRepository.ReviewInstantPayment(id, approve, instantReviewNote.Text.Trim());

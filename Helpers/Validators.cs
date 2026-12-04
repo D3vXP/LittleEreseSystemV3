@@ -106,7 +106,7 @@ namespace LittleEreseSystemV3.Helpers
         // POLISH: widen the length range or allow "-" if a bank starts using longer or dashed
         // POLISH: reference numbers; the payment screens use this one rule.
         /// <summary>
-        /// True for a GCash / bank reference: letters and digits, 6 to 30 characters
+        /// True for an E-Wallet / bank reference: letters and digits, 6 to 30 characters
         /// (the longest bank reference seen so far is 20).
         /// </summary>
         public static bool IsValidReference(string value)

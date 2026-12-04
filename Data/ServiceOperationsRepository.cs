@@ -372,7 +372,7 @@ AND (ast.user_id=@tech OR a.client_id=@client)",
             if (!Session.IsLoggedIn) throw new InvalidOperationException("Sign in first.");
             if (lines == null || lines.Count < 1 || lines.Count > 3)
                 throw new InvalidOperationException("Select one, two, or three services.");
-            if (method != "Cash" && method != "GCash" && method != "Bank Transfer")
+            if (method != "Cash" && method != "E-Wallet" && method != "Bank Transfer")
                 throw new InvalidOperationException("Select a payment method.");
             if (method != "Cash" && string.IsNullOrWhiteSpace(reference))
                 throw new InvalidOperationException("Enter the transfer reference to record the payment.");
@@ -424,7 +424,7 @@ SELECT CAST(SCOPE_IDENTITY() AS int)",Db.P("@client",clientId),Db.P("@service",l
         public static void ReviewInstantPayment(int visitId, bool approve, string note)
         {
             if (!Session.IsAdmin) throw new InvalidOperationException("Administrator approval required.");
-            if (string.IsNullOrWhiteSpace(note)) throw new InvalidOperationException("Record independent bank/GCash evidence or a rejection reason.");
+            if (string.IsNullOrWhiteSpace(note)) throw new InvalidOperationException("Record independent bank/E-Wallet evidence or a rejection reason.");
             int count = 0;
             Db.InTransaction(delegate(SqlConnection c, SqlTransaction t)
             {

@@ -1224,7 +1224,7 @@
             this.cboMethod.Items.AddRange(new object[] {
             "All",
             "Cash",
-            "GCash",
+            "E-Wallet",
             "Bank Transfer"});
             this.cboMethod.Location = new System.Drawing.Point(643, 3);
             this.cboMethod.Margin = new System.Windows.Forms.Padding(0, 3, 0, 0);

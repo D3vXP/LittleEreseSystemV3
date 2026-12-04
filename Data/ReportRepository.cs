@@ -74,44 +74,73 @@ ORDER BY SUM(gross_amount - discount_share) DESC, category_name",
         /// </summary>
         public static DataTable GetPaymentsByMethod(DateTime from, DateTime to)
         {
+            // Every method gets a row (zeros included), so a quiet method is visibly zero
+            // instead of missing from the report.
             return Db.Query(
-@"SELECT collection.payment_method,COUNT(*) AS payments_count,SUM(collection.amount) AS amount
-FROM (
+@"SELECT m.payment_method, COUNT(collection.amount) AS payments_count,
+       ISNULL(SUM(collection.amount), 0) AS amount
+FROM (VALUES ('Cash'), ('E-Wallet'), ('Bank Transfer')) m(payment_method)
+LEFT JOIN (
  SELECT p.payment_method,p.amount_paid AS amount,p.payment_date AS date_paid
  FROM Payments p WHERE p.verification_status='Verified'
  UNION ALL
  SELECT v.payment_method,v.price AS amount,ISNULL(v.verified_at,v.requested_at) AS date_paid
  FROM InstantServiceVisits v WHERE v.verification_status='Verified'
-) collection
-WHERE collection.date_paid >= @from_date AND collection.date_paid < @to_date_exclusive
-GROUP BY collection.payment_method
-ORDER BY SUM(collection.amount) DESC,collection.payment_method",
+) collection ON collection.payment_method = m.payment_method
+   AND collection.date_paid >= @from_date AND collection.date_paid < @to_date_exclusive
+GROUP BY m.payment_method
+ORDER BY ISNULL(SUM(collection.amount), 0) DESC, m.payment_method",
                 Db.P("@from_date", from.Date),
                 // The whole "to" day belongs to the range, so the next day is the boundary.
                 Db.P("@to_date_exclusive", to.Date.AddDays(1)));
         }
 
         /// <summary>
-        /// Verified payments retained on appointments cancelled during the selected period.
-        /// The date filter is the cancellation date, NOT the payment date: a deposit collected
-        /// last month and cancelled this month is retention this month, but was cash received
-        /// last month. The payment method report already counts the deposit on its original date.
-        /// There is no extra cash receipt and no service completion created by this report.
+        /// The other money lines of the Sales tab, as one row:
+        ///   retained_cancellation - verified payments kept on appointments CANCELLED in the period
+        ///                           (dated by cancellation, not by payment)
+        ///   retained_no_show      - non-refundable no-show fees kept on services MISSED in the period
+        ///                           (dated by the missed service date)
+        ///   outstanding_balance   - what clients still owe on bookings dated in the period
+        /// Retained money was already counted as collected cash on its payment date, so these are
+        /// never added to collections again; they explain income that is not a completed service.
         /// </summary>
-        public static decimal GetRetainedCancellationPayments(DateTime from, DateTime to)
+        public static DataRow GetSalesSummary(DateTime from, DateTime to)
         {
-            object amount = Db.Scalar(
-@"SELECT ISNULL(SUM(p.amount_paid), 0)
-FROM Appointments a
-INNER JOIN Billing b ON b.appointment_id = a.appointment_id
-INNER JOIN Payments p ON p.billing_id = b.billing_id
-WHERE a.status = 'Cancelled'
-  AND a.cancelled_at >= @from_date
-  AND a.cancelled_at < @to_date_exclusive
-  AND p.verification_status = 'Verified'",
+            DataTable table = Db.Query(
+@"SELECT
+    (SELECT ISNULL(SUM(p.amount_paid), 0)
+       FROM Appointments a
+       INNER JOIN Billing b ON b.appointment_id = a.appointment_id
+       INNER JOIN Payments p ON p.billing_id = b.billing_id
+      WHERE a.status = 'Cancelled'
+        AND a.cancelled_at >= @from_date AND a.cancelled_at < @to_date_exclusive
+        AND p.verification_status = 'Verified') AS retained_cancellation,
+    (SELECT ISNULL(SUM(fee.amount), 0) FROM (
+        SELECT asv.forfeited_amount AS amount,
+               CAST(ISNULL(asv.service_date, a.appointment_date) AS date) AS missed_on
+          FROM AppointmentServices asv
+          INNER JOIN Appointments a ON a.appointment_id = asv.appointment_id
+         WHERE asv.status = 'No Show' AND asv.forfeited_amount > 0
+        UNION ALL
+        -- Older whole-appointment no-shows kept the fee on the bill only.
+        SELECT b.forfeited_amount, a.appointment_date
+          FROM Billing b
+          INNER JOIN Appointments a ON a.appointment_id = b.appointment_id
+         WHERE a.status = 'No Show' AND b.forfeited_amount > 0
+           AND NOT EXISTS (SELECT 1 FROM AppointmentServices x
+                            WHERE x.appointment_id = a.appointment_id AND x.forfeited_amount > 0)
+     ) fee WHERE fee.missed_on >= @from_date AND fee.missed_on <= @to_date) AS retained_no_show,
+    (SELECT ISNULL(SUM(b.balance_due), 0)
+       FROM Billing b
+       INNER JOIN Appointments a ON a.appointment_id = b.appointment_id
+      WHERE a.status NOT IN ('Cancelled', 'No Show')
+        AND a.appointment_date >= @from_date AND a.appointment_date <= @to_date
+        AND b.balance_due > 0) AS outstanding_balance",
                 Db.P("@from_date", from.Date),
+                Db.P("@to_date", to.Date),
                 Db.P("@to_date_exclusive", to.Date.AddDays(1)));
-            return Db.Get<decimal>(amount);
+            return table.Rows[0];
         }
 
         /// <summary>

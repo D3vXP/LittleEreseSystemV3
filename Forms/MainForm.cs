@@ -68,9 +68,9 @@ namespace LittleEreseSystemV3.Forms
 
         private void BuildSidebarClock()
         {
-            _clockPanel = new Panel { Dock = DockStyle.Bottom, Height = 74,
+            _clockPanel = new Panel { Dock = DockStyle.Top, Height = 74,
                 BackColor = Theme.SidebarBack, Padding = new Padding(13, 5, 9, 4) };
-            Panel accent = new Panel { Dock = DockStyle.Top, Height = 2,
+            Panel accent = new Panel { Dock = DockStyle.Bottom, Height = 2,
                 BackColor = Color.FromArgb(196, 145, 71) };
             _clockDate = new Label { Dock = DockStyle.Top, Height = 25,
                 Font = new Font("Segoe UI Semibold", 8.5F),
@@ -82,9 +82,10 @@ namespace LittleEreseSystemV3.Forms
             _clockPanel.Controls.Add(_clockDate);
             _clockPanel.Controls.Add(accent);
             pnlSidebar.Controls.Add(_clockPanel);
-            // The version label stays below the clock.
+            // Sits between the logo and the Dashboard button: docked right after pnlBrand
+            // (taking pnlBrand's index makes WinForms dock it after the logo, before pnlNav).
             pnlSidebar.Controls.SetChildIndex(_clockPanel,
-                pnlSidebar.Controls.GetChildIndex(lblVersion));
+                pnlSidebar.Controls.GetChildIndex(pnlBrand));
             _clockTimer.Interval = 1000;
             _clockTimer.Tick += delegate { UpdateSidebarClock(); };
             UpdateSidebarClock();
@@ -331,6 +332,39 @@ namespace LittleEreseSystemV3.Forms
             // a separate Settings page in the operational workflow.
             if (!Session.IsAdmin) return;
             Navigate(PageSettings);
+        }
+
+        /// <summary>
+        /// Clicking the window's X while signed in asks the user to log out first.
+        /// Yes logs out (back to the login screen); No keeps the system open.
+        /// Windows shutdown and Application.Exit are not blocked.
+        /// </summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!LoggedOut && e.CloseReason == CloseReason.UserClosing)
+            {
+                DialogResult answer = MessageBox.Show(
+                    "You are still logged in" +
+                    (string.IsNullOrEmpty(Session.FullName) ? "" : " as " + Session.FullName) + "." +
+                    Environment.NewLine + Environment.NewLine +
+                    "Please log out before closing the system. Do you want to log out now?",
+                    "Log out first",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2);
+
+                if (answer != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                try { ActivityRepository.Log(Session.UserId, "Logout", "Authentication", "User logged out"); }
+                catch (Exception ex) { Messages.DbError(ex); }
+                LoggedOut = true;
+            }
+
+            base.OnFormClosing(e);
         }
 
         private void btnLogout_Click(object sender, EventArgs e)

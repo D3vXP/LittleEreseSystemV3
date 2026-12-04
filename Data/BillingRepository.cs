@@ -58,7 +58,7 @@ namespace LittleEreseSystemV3.Data
             if (receivedBy <= 0 || (LittleEreseSystemV3.Helpers.Session.UserId > 0 && receivedBy != LittleEreseSystemV3.Helpers.Session.UserId))
                 throw new InvalidOperationException("A payment must be attributed to the signed-in user's account.");
             if (NeedsReference(paymentMethod) && !LittleEreseSystemV3.Helpers.Validators.IsValidReference(referenceNumber))
-                throw new InvalidOperationException("A valid GCash/bank reference number is required.");
+                throw new InvalidOperationException("A valid E-Wallet/bank reference number is required.");
             object id = Db.Scalar(connection, transaction,
                 "INSERT INTO Payments (billing_id, received_by, payment_type, payment_method, " +
                 "                      reference_number, amount_paid, verification_status) " +
@@ -1165,8 +1165,8 @@ VALUES (@appointment_id, @changed_by, 'Status Change', @old_status, @new_status,
         /// <summary>
         /// Pays out and closes one appointment, all in ONE transaction, and returns the billing_id.
         ///   technicianByLine - appointment_service_id -> user_id of the attending staff
-        ///   method           - Cash / GCash / Bank Transfer (only needed while money is due)
-        ///   reference        - the GCash / bank reference (needed for those two methods)
+        ///   method           - Cash / E-Wallet / Bank Transfer (only needed while money is due)
+        ///   reference        - the E-Wallet / bank reference (needed for those two methods)
         ///   verified         - the "I checked it in the app" tick (same two methods)
         ///   tendered         - the cash handed over (must reach the balance for Cash)
         /// Besides the payment it completes the staff rows, the service lines, the appointment,
@@ -1248,7 +1248,7 @@ VALUES (@appointment_id, @changed_by, 'Status Change', @old_status, @new_status,
                     if (!verified)
                     {
                         throw new InvalidOperationException(
-                            "Tick 'I verified this payment in the GCash / bank app' before saving a " +
+                            "Tick 'I verified this payment in the E-Wallet / bank app' before saving a " +
                             paymentMethod + " payment.");
                     }
                 }
@@ -1655,7 +1655,7 @@ ORDER BY asv.appointment_service_id",
         /// <summary>True when the payment method needs a reference number and a verified tick.</summary>
         private static bool NeedsReference(string paymentMethod)
         {
-            return string.Equals(paymentMethod, "GCash", StringComparison.OrdinalIgnoreCase)
+            return string.Equals(paymentMethod, "E-Wallet", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(paymentMethod, "Bank Transfer", StringComparison.OrdinalIgnoreCase);
         }
 

@@ -1500,7 +1500,7 @@ namespace LittleEreseSystemV3.Forms
             referenceHandler.RowCount = 1;
             referenceHandler.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             layout.Controls.Add(referenceHandler, 0, 5);
-            referenceHandler.Controls.Add(MakeEmbeddedPaymentField("Reference No. (GCash / Bank) *", txtPayReference), 0, 0);
+            referenceHandler.Controls.Add(MakeEmbeddedPaymentField("Reference No. (E-Wallet / Bank) *", txtPayReference), 0, 0);
 
             _cboInitialPaymentHandler = new ComboBox();
             _cboInitialPaymentHandler.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -2603,13 +2603,13 @@ namespace LittleEreseSystemV3.Forms
         }
 
         /// <summary>
-        /// A GCash or bank payment needs a reference number; cash does not,
+        /// An E-Wallet or bank payment needs a reference number; cash does not,
         /// so those two controls follow the method.
         /// </summary>
         private void UpdatePaymentFields()
         {
             string method = SelectedPaymentMethod();
-            bool needsReference = string.Equals(method, "GCash", StringComparison.OrdinalIgnoreCase)
+            bool needsReference = string.Equals(method, "E-Wallet", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(method, "Bank Transfer", StringComparison.OrdinalIgnoreCase);
 
             txtPayReference.Enabled = needsReference;
