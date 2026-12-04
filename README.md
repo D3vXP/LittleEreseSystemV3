@@ -11,10 +11,10 @@ A Windows desktop application that runs the day-to-day operations of **Little Er
 | Role | Name |
 | --- | --- |
 | Project Manager | __ |
-| Lead Programmer | _[Name]_ |
-| Assistant Programmer | _[Name]_ |
-| Documentation | _[Name]_ |
-| Capstone Adviser | _[Name]_ |
+| Lead Programmer | _Jhon Rey Cunanan_ |
+| Assistant Programmer | _Sean Presinede_ |
+| Documentation | _Kier Olidar_ |
+| Capstone Adviser | _Aaron bautista_ |
 
 _[School / Program / Section]_ · _[School Year]_
 
