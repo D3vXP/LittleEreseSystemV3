@@ -10,9 +10,9 @@ A Windows desktop application that runs the day-to-day operations of **Little Er
 
 | Role | Name |
 | --- | --- |
-| Project Leader | _[Name]_ |
-| Developer | _[Name]_ |
-| Developer | _[Name]_ |
+| Project Manager | __ |
+| Lead Programmer | _[Name]_ |
+| Assistant Programmer | _[Name]_ |
 | Documentation | _[Name]_ |
 | Capstone Adviser | _[Name]_ |
 
