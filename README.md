@@ -10,13 +10,13 @@ A Windows desktop application that runs the day-to-day operations of **Little Er
 
 | Role | Name |
 | --- | --- |
-| Project Manager | _Rhaenadine lacson_ |
+| Project Manager | _Rhaenadine Lacson_ |
 | Lead Programmer | _Jhon Rey Cunanan_ |
 | Assistant Programmer | _Sean Presinede_ |
 | Documentation | _Kier Olidar_ |
 | Capstone Adviser | _Aaron bautista_ |
 
-_[School / Program / Section]_ · _[School Year]_
+_[STI College Tarlac / BSIT / 4B]_ · _[2026-2027]_
 
 ---
 
