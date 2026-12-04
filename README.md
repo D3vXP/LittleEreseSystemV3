@@ -10,7 +10,7 @@ A Windows desktop application that runs the day-to-day operations of **Little Er
 
 | Role | Name |
 | --- | --- |
-| Project Manager | __ |
+| Project Manager | _Rhaenadine lacson_ |
 | Lead Programmer | _Jhon Rey Cunanan_ |
 | Assistant Programmer | _Sean Presinede_ |
 | Documentation | _Kier Olidar_ |
