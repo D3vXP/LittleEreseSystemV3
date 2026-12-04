@@ -1,0 +1,15 @@
+# Visual Studio / build output
+.vs/
+bin/
+obj/
+*.user
+*.suo
+*.cache
+packages/
+
+# Runtime logs
+error.log
+
+# Local backups (not part of the source)
+_backup_*/
+*.bak
